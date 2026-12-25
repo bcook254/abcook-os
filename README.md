@@ -1,3 +1,3 @@
 # ABCook ublue-os
 
-My personal setup for ublue-os.
+My personal setup, inspired by ublue-os.
