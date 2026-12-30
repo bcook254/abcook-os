@@ -1,0 +1,28 @@
+{
+    "all": {
+        "include": {
+            "all": [
+              "tiny-dfr"
+            ]
+        },
+        "exclude": {
+            "all": []
+        }
+    },
+    "44": {
+        "include": {
+            "all": []
+        },
+        "exclude": {
+            "all": []
+        }
+    },
+    "45": {
+        "include": {
+            "all": []
+        },
+        "exclude": {
+            "all": []
+        }
+    }
+}

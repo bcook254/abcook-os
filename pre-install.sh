@@ -10,12 +10,12 @@ if [[ -d /ctx/system_files/shared ]]; then
     rsync -rvK /ctx/system_files/shared/ /
 fi
 
-# copy any image variant shared files, eg main, suface
+# copy any image variant shared files, eg main, t2
 if [[ -d /ctx/"${IMAGE_VARIANT}"/system_files/shared ]]; then
     rsync -rvK /ctx/"${IMAGE_VARIANT}"/system_files/shared/ /
 fi
 
-# copy any image variant spin specific files, eg main-silverblue, surface-kinoite
+# copy any image variant spin specific files, eg main-silverblue, t2-silverblue
 if [[ -d "/ctx/${IMAGE_VARIANT}/system_files/${IMAGE_NAME}" ]]; then
     rsync -rvK "/ctx/${IMAGE_VARIANT}/system_files/${IMAGE_NAME}"/ /
 fi
