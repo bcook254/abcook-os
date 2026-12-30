@@ -31,7 +31,10 @@ jobs:
         os: [ ubuntu-26.04, ubuntu-26.04-arm ]
         major_version: [44, 45]
         image_name: [silverblue]
-        image_variant: [main]
+        image_variant: [main, t2]
+        exclude:
+          - os: ubuntu-26.04-arm
+            image_variant: t2
     env:
       IMAGE_NAME: ${{ matrix.image_name }}-${{ matrix.image_variant }}
     steps:
@@ -48,9 +51,54 @@ jobs:
         id: version
         shell: bash
         run: |
+          set -euo pipefail
+
+          fc="${{ matrix.major_version }}"
+          arch="$(uname -m)"
+
           case ${{ matrix.image_variant }} in
             "main")
-              linux=$(skopeo inspect docker://quay.io/fedora/fedora${{ contains(matrix.image_name,'base') && '' || '-'}}${{ matrix.image_name }}:${{ matrix.major_version }} | jq -r '.Labels["ostree.linux"]' )
+              linux=$(skopeo inspect docker://quay.io/fedora/fedora${{ contains(matrix.image_name,'base') && '' || '-'}}${{ matrix.image_name }}:${fc} | jq -r '.Labels["ostree.linux"]' )
+              ;;
+            "t2")
+              repo="https://download.copr.fedorainfracloud.org/results/sharpenedblade/t2linux/fedora-${fc}-${arch}"
+              ver=$(
+                curl -fsSL "https://copr.fedorainfracloud.org/api_3/package?ownername=sharpenedblade&projectname=t2linux&packagename=kernel&with_latest_succeeded_build=true" \
+                | jq -r '.builds.latest_succeeded.source_package.version // empty'
+              )
+              [[ -n "$ver" ]] || { echo "No succeeded build for t2linux kernel" >&2; exit 1; }
+
+              base_ver="${ver%%.fc*}"
+              base_ver="${base_ver%.t2}"
+              base_ver="${base_ver%.}"
+              rpm="kernel-${base_ver}.t2.fc${fc}.${arch}.rpm"
+
+              primary_path=$(
+                curl -fsSL "${repo}/repodata/repomd.xml" \
+                | grep -oE 'href="[^"]*primary\.xml[^"]*"' \
+                | head -n1 | cut -d'"' -f2
+              )
+              [[ -n "$primary_path" ]] || { echo "No primary metadata for fc${fc}" >&2; exit 1; }
+
+              case "$primary_path" in
+                *.zst) decomp="zstd -dc" ;;
+                *.gz)  decomp="gzip -dc" ;;
+                *)     decomp="cat" ;;
+              esac
+
+              rpm_path=$(
+                curl -fsSL "${repo}/${primary_path}" \
+                | $decomp \
+                | grep -oE "href=\"[^\"]*${rpm}\"" \
+                | head -n1 | cut -d'"' -f2
+              )
+              [[ -n "$rpm_path" ]] || { echo "Missing ${rpm} in ${repo}" >&2; exit 1; }
+
+              linux="${base_ver}.t2.fc${fc}.${arch}"
+              ;;
+            *)
+              echo "Unknown image_variant: ${{ matrix.image_variant }}" >&2
+              exit 1
               ;;
           esac
 
@@ -66,19 +114,20 @@ jobs:
         id: generate-tags
         shell: bash
         run: |
+          set -euo pipefail
+
           ARCH="$(uname -m)"
 
           # Generate a timestamp for creating an image version history
           TIMESTAMP="$(date +%Y%m%d)"
 
           MAJOR_VERSION="${{ matrix.major_version }}"
-          VARIANT="${{ matrix.image_variant }}"
 
           # Have tags for tracking builds during pull request
           COMMIT_TAGS=()
           SHA_SHORT="${GITHUB_SHA::7}"
-          COMMIT_TAGS+=("pr-${{ github.event.number }}-${MAJOR_VERSION}-${ARCH}")
-          COMMIT_TAGS+=("${SHA_SHORT}-${MAJOR_VERSION}-${ARCH}")
+          COMMIT_TAGS+=("${MAJOR_VERSION}-${ARCH}-pr-${{ github.event.number }}")
+          COMMIT_TAGS+=("${MAJOR_VERSION}-${ARCH}-${SHA_SHORT}")
 
           BUILD_TAGS=("${MAJOR_VERSION}-${ARCH}" "${MAJOR_VERSION}-${ARCH}-${TIMESTAMP}")
 
@@ -103,7 +152,8 @@ jobs:
         id: labels
         shell: bash
         run: |
-            set -eo pipefail
+            set -euo pipefail
+
             ver=$(skopeo inspect docker://quay.io/fedora/fedora${{ contains(matrix.image_name,'base') && '' || '-'}}${{ matrix.image_name }}:${{ matrix.major_version }} | jq -r '.Labels["org.opencontainers.image.version"]')
             if [ -z "$ver" ] || [ "null" = "$ver" ]; then
               echo "inspected image version must not be empty or null"
